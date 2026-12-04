@@ -541,7 +541,7 @@ function changed() {
   saveQueue = saveQueue
     .then(() => storage.save(snapshot))
     .then(() => {
-      if (revision === saveRevision) status("Saved on this device");
+      if (revision === saveRevision) status(storage.isOrbitEmbedded() ? "Saved to Orbit" : "Saved on this device");
     })
     .catch(() => {
       status("Save failed. Export now to keep your changes.", true);
@@ -1183,7 +1183,7 @@ async function boot() {
     const saved = await storage.load();
     if (saved) history = new History(saved);
     canSave = true;
-    status("Ready · local workspace");
+    status(storage.isOrbitEmbedded() ? "Ready · Orbit workspace" : "Ready · local workspace");
   } catch {
     status(
       "Could not open saved work. Autosave paused; export any new work.",
@@ -1195,7 +1195,9 @@ async function boot() {
   fit();
 }
 // Only the tab holding this origin lock writes autosaves. Other tabs can edit/export safely.
-if (navigator.locks) {
+if (storage.isOrbitEmbedded()) {
+  void boot();
+} else if (navigator.locks) {
   void navigator.locks.request(
     "field-workspace-writer",
     { ifAvailable: true },
