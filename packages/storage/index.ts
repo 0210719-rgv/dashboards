@@ -1,5 +1,39 @@
 import { validateDocument } from "../document/index.ts";
 import type { CanvasDocument } from "../document/index.ts";
+export function isOrbitEmbedded(): boolean {
+  try {
+    return window.parent !== window &&
+      window.parent.location.origin === location.origin &&
+      location.pathname.startsWith("/field-app/");
+  } catch {
+    return false;
+  }
+}
+
+function orbitRequest<T>(action: "load" | "save", document?: CanvasDocument): Promise<T> {
+  const requestId = crypto.randomUUID();
+  return new Promise((resolve, reject) => {
+    const timeout = window.setTimeout(() => {
+      window.removeEventListener("message", receive);
+      reject(new Error("Orbit cloud storage did not respond. Export important work."));
+    }, 20000);
+    function receive(event: MessageEvent) {
+      if (event.origin !== location.origin || event.source !== window.parent ||
+          event.data?.type !== "orbit-field-response" ||
+          event.data.requestId !== requestId) return;
+      window.clearTimeout(timeout);
+      window.removeEventListener("message", receive);
+      if (event.data.ok === true) resolve(event.data.result as T);
+      else reject(new Error(String(event.data.error || "Orbit storage failed")));
+    }
+    window.addEventListener("message", receive);
+    window.parent.postMessage(
+      { type: "orbit-field-request", requestId, action, document },
+      location.origin,
+    );
+  });
+}
+
 function open(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("infinite-dashboard-v1", 1);
@@ -12,6 +46,10 @@ function open(): Promise<IDBDatabase> {
   });
 }
 export async function load(): Promise<CanvasDocument | null> {
+  if (isOrbitEmbedded()) {
+    const result = await orbitRequest<unknown>("load");
+    return result == null ? null : validateDocument(result);
+  }
   const db = await open();
   try {
     const value = await new Promise<unknown>((resolve, reject) => {
@@ -29,6 +67,10 @@ export async function load(): Promise<CanvasDocument | null> {
 }
 export async function save(document: CanvasDocument): Promise<void> {
   const valid = validateDocument(document);
+  if (isOrbitEmbedded()) {
+    await orbitRequest<void>("save", valid);
+    return;
+  }
   const db = await open();
   try {
     await new Promise<void>((resolve, reject) => {
